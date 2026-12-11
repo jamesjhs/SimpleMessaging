@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import express from 'express';
+import { initDb } from '../db';
+import adminRouter from '../routes/admin';
+import messagesRouter from '../routes/messages';
+
+test('admin message deletion enforces roles, confirms bulk deletion and preserves audit records', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tls-messages-test-'));
+  process.env.DB_PATH = path.join(dir, 'test.db');
+  process.env.DB_ENCRYPTION_KEY = 'messages-test-only-key';
+  process.env.ADMIN_USERNAME = 'testadmin';
+  process.env.ADMIN_PASSWORD = 'TestPassword123!';
+  const db = await initDb();
+  const app = express();
+  app.use(express.json());
+  app.use('/api/admin', adminRouter);
+  app.use('/api', messagesRouter);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const request = (route: string, method = 'GET', session = 'admin', body?: unknown, csrf = true) => fetch(base + route, {
+    method,
+    headers: { Cookie: `session=${session}`, ...(csrf ? { 'X-CSRF-Token': 'test-csrf' } : {}), 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  try {
+    const adminId = (db.prepare("SELECT id FROM users WHERE role = 'admin'").get() as { id: number }).id;
+    db.prepare('UPDATE users SET force_password_change = 0 WHERE id = ?').run(adminId);
+    const ids: Record<string, number> = { admin: adminId };
+    for (const role of ['user', 'adult']) {
+      ids[role] = Number(db.prepare(`INSERT INTO users
+        (username, display_name, password_hash, role, enabled, created_at)
+        VALUES (?, ?, 'unused', ?, 1, ?)`).run(role, role, role, Date.now()).lastInsertRowid);
+    }
+    for (const [role, id] of Object.entries(ids)) {
+      db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?)').run(role, id, 'test-csrf', Date.now(), Date.now() + 3600000);
+    }
+    const messageIds = Array.from({ length: 51 }, () => crypto.randomUUID());
+    for (const id of messageIds) {
+      db.prepare('INSERT INTO messages (id, user_id, text, created_at) VALUES (?, ?, ?, ?)')
+        .run(id, ids.user, 'Retain for audit', 12345);
+    }
+    for (const role of ['missing', 'user', 'adult']) {
+      assert.equal((await request('/api/admin/messages', 'GET', role)).status, role === 'missing' ? 401 : 403);
+      assert.equal((await request('/api/admin/messages', 'DELETE', role, { confirm: 'DELETE ALL MESSAGES' })).status, role === 'missing' ? 401 : 403);
+    }
+    type MessagePage = { total: number; messages: Array<{ id: string }> };
+    const page1 = await (await request('/api/admin/messages')).json() as MessagePage;
+    const page2 = await (await request('/api/admin/messages?offset=50')).json() as MessagePage;
+    assert.equal(page1.total, 51);
+    assert.equal(page1.messages.length, 50);
+    assert.equal(page2.messages.length, 1);
+    assert.equal(new Set([...page1.messages, ...page2.messages].map(m => m.id)).size, 51);
+    assert.equal((await request('/api/admin/messages?offset=-1')).status, 400);
+    assert.equal((await request(`/api/messages/${messageIds[0]}`, 'DELETE', 'adult')).status, 403);
+    assert.equal((await request(`/api/messages/${messageIds[0]}`, 'DELETE')).status, 204);
+    const firstDeletion = db.prepare('SELECT deleted_at, deleted_by FROM messages WHERE id = ?').get(messageIds[0]);
+    assert.equal((await request('/api/admin/messages', 'DELETE', 'admin', {})).status, 400);
+    assert.equal((await request('/api/admin/messages', 'DELETE', 'admin', { confirm: 'DELETE ALL MESSAGES' }, false)).status, 403);
+    const bulk = await request('/api/admin/messages', 'DELETE', 'admin', { confirm: 'DELETE ALL MESSAGES' });
+    assert.equal(bulk.status, 200);
+    assert.deepEqual(await bulk.json(), { deleted: 50 });
+    assert.deepEqual(db.prepare('SELECT deleted_at, deleted_by FROM messages WHERE id = ?').get(messageIds[0]), firstDeletion);
+    assert.equal((db.prepare('SELECT COUNT(*) AS total FROM messages WHERE text = ? AND deleted_at IS NOT NULL AND deleted_by = ?').get('Retain for audit', adminId) as { total: number }).total, 51);
+    assert.equal((await (await request('/api/admin/messages')).json() as MessagePage).total, 0);
+    assert.equal((await (await request('/api/messages')).json() as { posts: unknown[] }).posts.length, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
