@@ -26,7 +26,7 @@ A self-hosted, end-to-end encrypted two-person chat application built with **Nod
 - **Admin-controlled colour schemes** – 10 built-in palettes, with admin-selected availability for users
 - **Font preferences** – users can choose Default Sans, Serif, or Friendly; admins set the default font
 - **Configurable app name** – admin-set app name is used throughout the UI, PWA metadata, notifications, and emails; default is `Messaging`
-- **Admin panel** – user management, report review, settings, icon upload, `posts.json` import
+- **Admin panel** – user management, message deletion (individual or all messages), report review, settings, icon upload, `posts.json` import
 - **PWA support** – installable app metadata, service worker, push notifications, and generated compliant PNG/maskable icons
 
 ---

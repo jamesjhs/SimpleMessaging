@@ -79,6 +79,11 @@ body {
 
 /* ── Tables ────────────────────────────────────────────────────────────────── */
 .table-wrap { overflow-x: auto; }
+#messages-table td:nth-child(3) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 220px;
+}
 table {
   width: 100%;
   border-collapse: collapse;

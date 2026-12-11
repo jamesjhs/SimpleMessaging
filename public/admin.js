@@ -47,6 +47,7 @@ function showSection(name) {
   document.querySelector(`.nav-tab[data-section="${CSS.escape(name)}"]`).classList.add('active');
 
   if (name === 'users')    loadUsers();
+  if (name === 'messages') loadMessages();
   if (name === 'reports')  loadReports();
   if (name === 'settings') loadSettings();
   if (name === 'database') loadDatabaseStatus();
@@ -323,6 +324,61 @@ async function quickInvite(id) {
 }
 
 // ── Reports ───────────────────────────────────────────────────────────────────
+
+let messagesOffset = 0;
+let messagesBusy = false;
+
+async function loadMessages(offset = 0) {
+  setError('messages-error', '');
+  try {
+    const res = await apiFetch(`/api/admin/messages?offset=${offset}`);
+    if (!res.ok) throw new Error('Failed to load messages.');
+    const data = await res.json();
+    if (offset > 0 && offset >= data.total) {
+      return loadMessages(Math.max(0, Math.floor((data.total - 1) / 50) * 50));
+    }
+    messagesOffset = offset;
+    const tbody = document.getElementById('messages-tbody');
+    tbody.innerHTML = '';
+    data.messages.forEach(message => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${fmtDate(message.created_at)}</td>
+        <td>${esc(message.author_name)}</td>
+        <td>${renderReportMessage(message)}</td>
+        <td><button type="button" class="btn-sm btn-edit" data-action="delete-message" data-message-id="${esc(message.id)}">Delete</button></td>`;
+      tbody.appendChild(tr);
+    });
+    document.getElementById('messages-status').textContent = data.total
+      ? `${offset + 1}–${offset + data.messages.length} of ${data.total} messages`
+      : 'No messages.';
+    document.getElementById('messages-previous-btn').disabled = offset === 0;
+    document.getElementById('messages-next-btn').disabled = offset + data.messages.length >= data.total;
+    document.getElementById('delete-all-messages-btn').disabled = data.total === 0;
+  } catch (err) { setError('messages-error', err.message); }
+}
+
+async function deleteMessages(id = null) {
+  if (messagesBusy) return;
+  if (id) {
+    if (!confirm('Delete this message from chat? Content is retained for audit.')) return;
+  } else if (prompt('Delete every message from chat? Content is retained for audit. Type DELETE ALL MESSAGES to confirm:') !== 'DELETE ALL MESSAGES') {
+    return;
+  }
+  messagesBusy = true;
+  setError('messages-error', '');
+  try {
+    const res = await apiFetch(id ? `/api/messages/${encodeURIComponent(id)}` : '/api/admin/messages', {
+      method: 'DELETE',
+      ...(id ? {} : {
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: 'DELETE ALL MESSAGES' }),
+      }),
+    });
+    if (!res.ok) throw new Error('Failed to delete messages.');
+    await loadMessages(id ? messagesOffset : 0);
+  } catch (err) { setError('messages-error', err.message); }
+  finally { messagesBusy = false; }
+}
 
 async function loadReports() {
   setError('reports-error', '');
@@ -738,6 +794,10 @@ document.querySelectorAll('.nav-tab[data-section]').forEach(tab => {
 
 document.getElementById('admin-logout-btn')?.addEventListener('click', logout);
 document.getElementById('new-user-btn')?.addEventListener('click', openCreateUser);
+document.getElementById('delete-all-messages-btn').addEventListener('click', () => deleteMessages());
+document.getElementById('messages-previous-btn').addEventListener('click', () => loadMessages(Math.max(0, messagesOffset - 50)));
+document.getElementById('messages-next-btn').addEventListener('click', () => loadMessages(messagesOffset + 50));
+document.getElementById('messages-refresh-btn').addEventListener('click', () => loadMessages(messagesOffset));
 document.getElementById('settings-form')?.addEventListener('submit', saveSettings);
 document.getElementById('import-form')?.addEventListener('submit', previewImport);
 document.getElementById('user-form')?.addEventListener('submit', saveUser);
@@ -751,6 +811,8 @@ document.getElementById('invite-btn')?.addEventListener('click', sendInvite);
 document.addEventListener('click', e => {
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
+
+  if (btn.dataset.action === 'delete-message') deleteMessages(btn.dataset.messageId);
 
   const userId = btn.dataset.userId ? Number(btn.dataset.userId) : null;
   const reportId = btn.dataset.reportId ? Number(btn.dataset.reportId) : null;

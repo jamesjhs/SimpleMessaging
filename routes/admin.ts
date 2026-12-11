@@ -138,6 +138,38 @@ router.use(
 );
 router.use('/database', databaseRouter);
 
+// Active messages, including flagged messages, for administrator moderation.
+router.get('/messages', (req: Request, res: Response): void => {
+  const offset = Number(req.query.offset ?? 0);
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    res.status(400).json({ error: 'Invalid message offset' });
+    return;
+  }
+  const db = getDb();
+  const messages = db.prepare(`
+    SELECT m.id, m.text AS message_text, m.image_path, m.created_at,
+           u.display_name AS author_name
+    FROM messages m JOIN users u ON u.id = m.user_id
+    WHERE m.deleted_at IS NULL
+    ORDER BY m.created_at DESC, m.id DESC LIMIT 50 OFFSET ?
+  `).all(offset);
+  const { total } = db.prepare('SELECT COUNT(*) AS total FROM messages WHERE deleted_at IS NULL')
+    .get() as { total: number };
+  res.json({ messages, total });
+});
+
+router.delete('/messages', (req: Request, res: Response): void => {
+  if (req.body?.confirm !== 'DELETE ALL MESSAGES') {
+    res.status(400).json({ error: 'Confirmation is required to delete all messages' });
+    return;
+  }
+  // Preserve existing deletion records and retain content and media for audit.
+  const result = getDb().prepare(`
+    UPDATE messages SET deleted_at = ?, deleted_by = ? WHERE deleted_at IS NULL
+  `).run(Date.now(), req.user!.id);
+  res.json({ deleted: result.changes });
+});
+
 // ── In-memory preview store for two-step import ───────────────────────────────
 
 interface LegacyPost {
