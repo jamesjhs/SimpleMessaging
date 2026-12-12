@@ -9,6 +9,24 @@ const RECOVERY_ROUTES = new Set([
   '/api/auth/login', '/api/auth/verify-otp',
 ]);
 
+function validIp(value: string | undefined): string | null {
+  const address = value?.trim();
+  return address && isIP(address) ? address : null;
+}
+
+export function connectionIp(req: Request): string {
+  const peer = validIp(req.socket.remoteAddress);
+  const trust = req.app.get('trust proxy fn') as ((address: string, hop: number) => boolean) | undefined;
+  // Only accept Cloudflare headers through a configured trusted proxy. For Tunnel,
+  // the origin should be reachable only through the trusted cloudflared connector.
+  if (peer && trust?.(peer, 0)) {
+    const cloudflare = validIp(req.get('cf-connecting-ip'));
+    if (cloudflare) return cloudflare;
+  }
+  // Empty/malformed forwarded values must not suppress the actual socket address.
+  return validIp(req.ip) || peer || '';
+}
+
 export function originIpv4(address: string): string | null {
   if (isIP(address) === 4) return address;
   if (isIP(address) !== 6) return null;
@@ -37,7 +55,7 @@ export function display404(req: Request, res: Response, next: NextFunction): voi
   if (getSetting('display_404') !== '1') { next(); return; }
   res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
-  const ip = req.ip ?? req.socket.remoteAddress ?? '';
+  const ip = connectionIp(req);
   db.transaction(() => {
     db.prepare('INSERT INTO connection_requests (requested_at, ip, origin_ipv4, target_url) VALUES (?, ?, ?, ?)')
       .run(Date.now(), ip, originIpv4(ip), targetUrl(req));

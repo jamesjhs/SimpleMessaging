@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { deriveDbKey, initDb, setSetting } from '../db';
-import { display404, originIpv4 } from '../lib/display404';
+import { connectionIp, display404, originIpv4 } from '../lib/display404';
+import type { Request } from 'express';
 import Database from '../lib/sqlite-driver.cjs';
 import { openEncrypted } from '../lib/databaseMaintenance';
 import adminRouter from '../routes/admin';
@@ -19,6 +20,26 @@ test('origin IPv4 is extracted only from IPv4 or IPv4-mapped IPv6', () => {
   for (const address of ['', 'unknown', '2001:db8::1', '::1', 'fe80::1%eth0', '203.0.113.7, 192.0.2.1']) {
     assert.equal(originIpv4(address), null, address);
   }
+});
+
+test('empty or invalid resolved IP falls back to the socket, with Cloudflare headers limited to trusted peers', () => {
+  const app = express();
+  const request = (ip: string | undefined, cloudflare?: string) => ({
+    app, ip, socket: { remoteAddress: '127.0.0.1' },
+    get: (name: string) => name === 'cf-connecting-ip' ? cloudflare : undefined,
+  } as unknown as Request);
+  for (const ip of ['', '  ', 'invalid', undefined]) {
+    assert.equal(connectionIp(request(ip, '203.0.113.9')), '127.0.0.1');
+  }
+  app.set('trust proxy', 'loopback');
+  assert.equal(connectionIp(request('', ' 203.0.113.9 ')), '203.0.113.9');
+  assert.equal(connectionIp(request('', '2001:db8::9')), '2001:db8::9');
+  assert.equal(connectionIp(request('', 'invalid')), '127.0.0.1');
+  assert.equal(connectionIp(request('', '203.0.113.9, 203.0.113.8')), '127.0.0.1');
+  assert.equal(connectionIp(request('203.0.113.10', '')), '203.0.113.10');
+  const untrusted = request('', '203.0.113.9');
+  Object.defineProperty(untrusted.socket, 'remoteAddress', { value: '192.0.2.1' });
+  assert.equal(connectionIp(untrusted), '192.0.2.1');
 });
 
 test('404 mode protects data, trusts only configured proxies, bounds logs and persists them', async () => {
@@ -76,10 +97,22 @@ test('404 mode protects data, trusts only configured proxies, bounds logs and pe
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ otp, tempToken }),
       })).status, status);
     }
-    await fetch(base, { headers: { 'X-Forwarded-For': '203.0.113.7' } });
+    await fetch(base, { headers: { 'X-Forwarded-For': '203.0.113.7', 'CF-Connecting-IP': '203.0.113.9' } });
     let latest = db.prepare('SELECT ip FROM connection_requests ORDER BY id DESC LIMIT 1').get() as { ip: string };
     assert.ok(latest.ip.includes('127.0.0.1'));
     app.set('trust proxy', 1);
+    for (const forwarded of ['', 'not-an-ip']) {
+      await fetch(base, { headers: { 'X-Forwarded-For': forwarded } });
+      const fallback = db.prepare('SELECT ip FROM connection_requests ORDER BY id DESC LIMIT 1').get() as { ip: string };
+      assert.ok(fallback.ip.includes('127.0.0.1'));
+    }
+    await fetch(`${base}/tunnel-request`, { headers: { 'CF-Connecting-IP': '198.51.100.42' } });
+    const tunnel = db.prepare('SELECT ip, origin_ipv4 FROM connection_requests ORDER BY id DESC LIMIT 1').get();
+    assert.deepEqual(tunnel, { ip: '198.51.100.42', origin_ipv4: '198.51.100.42' });
+    const tunnelPage = await (await fetch(`${base}/api/admin/connections`, { headers })).json() as {
+      connections: Array<{ ip: string; origin_ipv4: string | null }>;
+    };
+    assert.ok(tunnelPage.connections.some(entry => entry.ip === '198.51.100.42' && entry.origin_ipv4 === '198.51.100.42'));
     await fetch(base, { headers: { 'X-Forwarded-For': '203.0.113.7' } });
     latest = db.prepare('SELECT ip FROM connection_requests ORDER BY id DESC LIMIT 1').get() as { ip: string };
     assert.equal(latest.ip, '203.0.113.7');
