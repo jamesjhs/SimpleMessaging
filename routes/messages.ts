@@ -520,7 +520,7 @@ router.delete('/messages/:id', requireAuth, rateLimiter({ windowMs: 60_000, max:
   }
 
   // Soft-delete – content and media path are retained for audit purposes
-  db.prepare('UPDATE messages SET deleted_at = ?, deleted_by = ? WHERE id = ?')
+  db.prepare('UPDATE messages SET deleted_at = ?, deleted_by = ? WHERE id = ? AND deleted_at IS NULL')
     .run(Date.now(), req.user!.id, req.params.id);
 
   res.sendStatus(204);

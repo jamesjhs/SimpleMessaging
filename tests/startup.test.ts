@@ -58,6 +58,50 @@ test('server starts and supports login, password change and admin database expor
     const exported = await fetch(`${base}/api/admin/database/export`, { headers: { Cookie: cookie } });
     assert.equal(exported.status, 200);
     assert.ok((await exported.arrayBuffer()).byteLength > 0);
+
+    const settingsHeaders = { Cookie: cookie, 'X-CSRF-Token': auth.csrfToken, 'Content-Type': 'application/json' };
+    assert.equal((await fetch(`${base}/api/admin/settings`, {
+      method: 'PATCH', headers: settingsHeaders, body: JSON.stringify({ display_404: '1' }),
+    })).status, 204);
+    for (const route of ['/', '/index.html', '/script.js', '/api/config', '/api/messages', '/uploads/missing.jpg', '/readyz', '/unknown']) {
+      const response = await fetch(base + route);
+      assert.equal(response.status, 404, route);
+      assert.equal(response.headers.get('cache-control'), 'no-store', route);
+      assert.equal(await response.text(), 'Not Found', route);
+    }
+    assert.equal((await fetch(`${base}/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{bad' })).status, 404);
+    assert.equal((await fetch(`${base}/`, { headers: { Cookie: cookie } })).status, 404);
+    for (const route of ['/admin', '/admin.js', '/admin.css', '/api/auth/csrf', '/api/admin/settings']) {
+      assert.equal((await fetch(base + route, { headers: { Cookie: cookie } })).status, 200, route);
+    }
+    const recovery = await fetch(`${base}/admin`);
+    assert.equal(recovery.url, `${base}/admin/login`);
+    assert.match(await recovery.text(), /admin-login-form/);
+    for (const route of ['/admin-login.js', '/admin-login.css', '/admin/login-config']) {
+      assert.equal((await fetch(base + route)).status, 200, route);
+    }
+    const connections = await fetch(`${base}/api/admin/connections`, { headers: { Cookie: cookie } });
+    const log = await connections.json() as { total: number; connections: Array<{ ip: string; requested_at: number }> };
+    assert.ok(log.total >= 20);
+    assert.ok(log.connections.every(entry => entry.ip.includes('127.0.0.1') && Math.abs(Date.now() - entry.requested_at) < 30000));
+    assert.equal((await fetch(`${base}/api/admin/connections`)).status, 404);
+    assert.equal((await fetch(`${base}/api/admin/settings`, {
+      method: 'PATCH', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ display_404: '0' }),
+    })).status, 403);
+    const relogin = await fetch(`${base}/api/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'startup-admin', password: 'ChangedPassword456!' }),
+    });
+    assert.equal(relogin.status, 200);
+    const newAuth = await relogin.json() as { csrfToken: string };
+    const newCookie = relogin.headers.get('set-cookie')!.split(';')[0];
+    assert.equal((await fetch(`${base}/api/admin/settings`, {
+      method: 'PATCH', headers: { ...settingsHeaders, Cookie: newCookie, 'X-CSRF-Token': newAuth.csrfToken },
+      body: JSON.stringify({ display_404: '0' }),
+    })).status, 204);
+    assert.equal((await fetch(`${base}/`)).status, 200);
+    const retained = await (await fetch(`${base}/api/admin/connections`, { headers: { Cookie: newCookie } })).json() as { total: number };
+    assert.ok(retained.total >= log.total);
   } finally {
     if (!exited) child.kill();
     await exit;

@@ -26,7 +26,8 @@ A self-hosted, end-to-end encrypted two-person chat application built with **Nod
 - **Admin-controlled colour schemes** – 10 built-in palettes, with admin-selected availability for users
 - **Font preferences** – users can choose Default Sans, Serif, or Friendly; admins set the default font
 - **Configurable app name** – admin-set app name is used throughout the UI, PWA metadata, notifications, and emails; default is `Messaging`
-- **Admin panel** – user management, message deletion (individual or all messages), report review, settings, icon upload, `posts.json` import
+- **Admin panel** – user management, message browsing (all, active or deleted, with deletion times and administrator/user names), message deletion (individual or all messages), report review, settings, icon upload, `posts.json` import
+- **Display 404** – enable in Admin → Settings to return HTTP 404 for public pages, APIs and uploads. Sign in at `/admin` to disable it. Admin → Connections shows timestamps and IP addresses for the latest 10,000 HTTP requests received while enabled, including administrator requests. Logs persist in the encrypted database after disabling the mode. IP addresses use Express's `TRUST_PROXY` configuration; configure only trusted reverse proxies. Requests served entirely by browser caches or upstream proxies do not reach this log.
 - **PWA support** – installable app metadata, service worker, push notifications, and generated compliant PNG/maskable icons
 
 ---

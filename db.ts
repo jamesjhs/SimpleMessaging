@@ -130,6 +130,12 @@ export async function initDb(): Promise<DB> {
       value TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS connection_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      requested_at INTEGER NOT NULL,
+      ip TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS message_reactions (
       message_id TEXT    NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
       user_id    INTEGER NOT NULL REFERENCES users(id)   ON DELETE CASCADE,
@@ -198,6 +204,7 @@ export async function initDb(): Promise<DB> {
 
   // ── Default settings ──────────────────────────────────────────────────────
   const defaults: Record<string, string> = {
+    display_404:                '0',
     pwa_enabled:                '0',
     report_enabled:             '0',
     push_notifications_enabled: '0',

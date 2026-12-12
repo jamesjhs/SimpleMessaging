@@ -12,6 +12,7 @@ import { applyPendingRestore } from './lib/databaseMaintenance';
 import { getAppName } from './lib/appName';
 import { parseCookies, resolveSession } from './lib/auth';
 import { rateLimiter } from './lib/rateLimiter';
+import { display404 } from './lib/display404';
 import authRouter     from './routes/auth';
 import messagesRouter from './routes/messages';
 import adminRouter    from './routes/admin';
@@ -162,6 +163,8 @@ app.use((req: Request, res: Response, next: NextFunction): void => {
 });
 
 // ── Body parsing ──────────────────────────────────────────────────────────────
+// Run before parsing, rate limits and static files so public requests always get 404.
+app.use(display404);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 
@@ -235,6 +238,17 @@ app.use((req: Request, res: Response, next: NextFunction): void => {
 });
 
 // ── Public static files ───────────────────────────────────────────────────────
+app.get('/admin/login', (_req: Request, res: Response): void => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(path.join(__dirname, 'public', 'admin-login.html'));
+});
+app.get('/admin-login.css', (_req: Request, res: Response): void => {
+  res.sendFile(path.join(__dirname, 'public', 'admin.css'));
+});
+app.get('/admin/login-config', (_req: Request, res: Response): void => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ turnstileSiteKey: process.env.TURNSTILE_SITE_KEY ?? '' });
+});
 // index.html is served with no-cache so browsers always revalidate and pick up
 // new asset fingerprints immediately, even when the Service Worker is bypassed.
 app.use(express.static(path.join(__dirname, 'public'), {
@@ -277,8 +291,8 @@ app.use('/api/admin', adminRouter);
 app.get('/admin', rateLimiter({ windowMs: 60_000, max: 30 }), (req: Request, res: Response): void => {
   const cookies = parseCookies(req);
   const user    = resolveSession(cookies.session);
-  if (!user || user.role !== 'admin') {
-    res.redirect('/?redirect=admin');
+  if (!user?.enabled || user.role !== 'admin') {
+    res.redirect('/admin/login');
     return;
   }
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));

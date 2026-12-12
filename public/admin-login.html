@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administrator sign in</title>
+  <link rel="stylesheet" href="/admin-login.css">
+  <script src="/admin-login.js" defer></script>
+</head>
+<body>
+  <main class="admin-content">
+    <h1>Administrator sign in</h1>
+    <p id="login-error" class="error-msg" role="alert"></p>
+    <form id="admin-login-form">
+      <div class="form-grid">
+        <label for="username">Username</label><input id="username" type="text" autocomplete="username" required>
+        <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>
+      </div>
+      <div id="captcha"></div>
+      <button class="btn-primary" id="sign-in">Sign in</button>
+    </form>
+    <form id="admin-otp-form" hidden>
+      <label for="otp">Email verification code</label>
+      <input id="otp" autocomplete="one-time-code" inputmode="numeric" required>
+      <button class="btn-primary">Verify</button>
+    </form>
+    <form id="admin-password-form" hidden>
+      <p>Change your password before continuing.</p>
+      <div class="form-grid">
+      <label for="current-password">Current password</label>
+      <input id="current-password" type="password" autocomplete="current-password" required>
+      <label for="new-password">New password</label>
+      <input id="new-password" type="password" autocomplete="new-password" required>
+      </div>
+      <button class="btn-primary">Change password</button>
+    </form>
+  </main>
+</body>
+</html>

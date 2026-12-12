@@ -49,7 +49,10 @@ test('admin message deletion enforces roles, confirms bulk deletion and preserve
       assert.equal((await request('/api/admin/messages', 'GET', role)).status, role === 'missing' ? 401 : 403);
       assert.equal((await request('/api/admin/messages', 'DELETE', role, { confirm: 'DELETE ALL MESSAGES' })).status, role === 'missing' ? 401 : 403);
     }
-    type MessagePage = { total: number; messages: Array<{ id: string }> };
+    type MessagePage = {
+      total: number; active_total: number;
+      messages: Array<{ id: string; message_text: string; image_path: string | null; deleted_at: number | null; deleted_by: number | null; deleted_by_name: string | null }>;
+    };
     const page1 = await (await request('/api/admin/messages')).json() as MessagePage;
     const page2 = await (await request('/api/admin/messages?offset=50')).json() as MessagePage;
     assert.equal(page1.total, 51);
@@ -57,9 +60,26 @@ test('admin message deletion enforces roles, confirms bulk deletion and preserve
     assert.equal(page2.messages.length, 1);
     assert.equal(new Set([...page1.messages, ...page2.messages].map(m => m.id)).size, 51);
     assert.equal((await request('/api/admin/messages?offset=-1')).status, 400);
+    assert.equal((await request('/api/admin/messages?status=unknown')).status, 400);
+    const historicalId = crypto.randomUUID();
+    const historicalMedia = `/uploads/${crypto.randomUUID()}.jpg`;
+    db.prepare(`INSERT INTO messages (id, user_id, text, image_path, created_at, deleted_at, deleted_by)
+      VALUES (?, ?, 'Previously deleted', ?, 1, 1234, ?)`)
+      .run(historicalId, ids.user, historicalMedia, ids.user);
+    const historical = await (await request('/api/admin/messages?status=deleted')).json() as MessagePage;
+    assert.equal(historical.total, 1);
+    assert.equal(historical.active_total, 51);
+    assert.deepEqual(historical.messages[0], {
+      id: historicalId, message_text: 'Previously deleted', image_path: historicalMedia,
+      created_at: 1, author_name: 'user', deleted_at: 1234, deleted_by: ids.user, deleted_by_name: 'user',
+    });
+    assert.equal((await (await request('/api/admin/messages?offset=50')).json() as MessagePage).messages.length, 2);
+    assert.equal((await (await request('/api/admin/messages?status=active')).json() as MessagePage).total, 51);
     assert.equal((await request(`/api/messages/${messageIds[0]}`, 'DELETE', 'adult')).status, 403);
     assert.equal((await request(`/api/messages/${messageIds[0]}`, 'DELETE')).status, 204);
     const firstDeletion = db.prepare('SELECT deleted_at, deleted_by FROM messages WHERE id = ?').get(messageIds[0]);
+    assert.equal((await request(`/api/messages/${messageIds[0]}`, 'DELETE', 'user')).status, 204);
+    assert.deepEqual(db.prepare('SELECT deleted_at, deleted_by FROM messages WHERE id = ?').get(messageIds[0]), firstDeletion);
     assert.equal((await request('/api/admin/messages', 'DELETE', 'admin', {})).status, 400);
     assert.equal((await request('/api/admin/messages', 'DELETE', 'admin', { confirm: 'DELETE ALL MESSAGES' }, false)).status, 403);
     const bulk = await request('/api/admin/messages', 'DELETE', 'admin', { confirm: 'DELETE ALL MESSAGES' });
@@ -67,8 +87,14 @@ test('admin message deletion enforces roles, confirms bulk deletion and preserve
     assert.deepEqual(await bulk.json(), { deleted: 50 });
     assert.deepEqual(db.prepare('SELECT deleted_at, deleted_by FROM messages WHERE id = ?').get(messageIds[0]), firstDeletion);
     assert.equal((db.prepare('SELECT COUNT(*) AS total FROM messages WHERE text = ? AND deleted_at IS NOT NULL AND deleted_by = ?').get('Retain for audit', adminId) as { total: number }).total, 51);
-    assert.equal((await (await request('/api/admin/messages')).json() as MessagePage).total, 0);
+    const allDeleted = await (await request('/api/admin/messages')).json() as MessagePage;
+    assert.equal(allDeleted.total, 52);
+    assert.equal(allDeleted.active_total, 0);
+    assert.ok(allDeleted.messages.every(message => message.deleted_at !== null));
+    assert.equal((await (await request('/api/admin/messages?status=active')).json() as MessagePage).total, 0);
+    assert.equal((await (await request('/api/admin/messages?status=deleted')).json() as MessagePage).total, 52);
     assert.equal((await (await request('/api/messages')).json() as { posts: unknown[] }).posts.length, 0);
+    assert.equal((await (await request('/api/messages', 'GET', 'user')).json() as { posts: unknown[] }).posts.length, 0);
   } finally {
     await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
     db.close();

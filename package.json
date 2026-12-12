@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "database": "tsx scripts/database.ts",
     "test:database": "tsx --test tests/database.test.ts",
-    "test:server": "tsx --test tests/startup.test.ts",
+    "test:server": "tsx --test tests/startup.test.ts tests/display404.test.ts tests/messages.test.ts",
     "check:platform": "node scripts/check-platform.cjs"
   },
   "engines": {

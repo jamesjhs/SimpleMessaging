@@ -4,7 +4,7 @@
  */
 
 import { Router, Request, Response } from 'express';
-import { getDb, hashPassword, verifyPassword } from '../db';
+import { getDb, getSetting, hashPassword, verifyPassword } from '../db';
 import {
   createSession,
   destroySession,
@@ -48,6 +48,11 @@ router.post(
 
   const db   = getDb();
   const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username) as DbUser | undefined;
+
+  if (getSetting('display_404') === '1' && user?.role !== 'admin') {
+    res.status(404).type('text/plain').send('Not Found');
+    return;
+  }
 
   if (!user || !user.enabled) {
     res.status(401).json({ error: 'Invalid credentials.' });
@@ -159,6 +164,10 @@ router.post(
   }
 
   const user = getDb().prepare('SELECT * FROM users WHERE id = ?').get(userId) as DbUser | undefined;
+  if (getSetting('display_404') === '1' && user?.role !== 'admin') {
+    res.status(404).type('text/plain').send('Not Found');
+    return;
+  }
   if (!user || !user.enabled) {
     res.status(401).json({ error: 'Account disabled' });
     return;

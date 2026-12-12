@@ -138,24 +138,51 @@ router.use(
 );
 router.use('/database', databaseRouter);
 
-// Active messages, including flagged messages, for administrator moderation.
+router.get('/connections', (req: Request, res: Response): void => {
+  const offset = Number(req.query.offset ?? 0);
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    res.status(400).json({ error: 'Invalid connection offset' });
+    return;
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  const db = getDb();
+  const connections = db.prepare(
+    'SELECT id, requested_at, ip FROM connection_requests ORDER BY id DESC LIMIT 50 OFFSET ?',
+  ).all(offset);
+  const { total } = db.prepare('SELECT COUNT(*) AS total FROM connection_requests').get() as { total: number };
+  res.json({ connections, total });
+});
+
+// Retained messages, including deleted and flagged messages, for administrator audit.
 router.get('/messages', (req: Request, res: Response): void => {
   const offset = Number(req.query.offset ?? 0);
+  const status = req.query.status ?? 'all';
+  if (!['all', 'active', 'deleted'].includes(status as string)) {
+    res.status(400).json({ error: 'Invalid message status' });
+    return;
+  }
   if (!Number.isSafeInteger(offset) || offset < 0) {
     res.status(400).json({ error: 'Invalid message offset' });
     return;
   }
   const db = getDb();
+  const condition = status === 'deleted' ? 'm.deleted_at IS NOT NULL'
+    : status === 'active' ? 'm.deleted_at IS NULL' : '1 = 1';
+  res.setHeader('Cache-Control', 'no-store');
   const messages = db.prepare(`
     SELECT m.id, m.text AS message_text, m.image_path, m.created_at,
+           m.deleted_at, m.deleted_by, deleter.display_name AS deleted_by_name,
            u.display_name AS author_name
     FROM messages m JOIN users u ON u.id = m.user_id
-    WHERE m.deleted_at IS NULL
+    LEFT JOIN users deleter ON deleter.id = m.deleted_by
+    WHERE ${condition}
     ORDER BY m.created_at DESC, m.id DESC LIMIT 50 OFFSET ?
   `).all(offset);
-  const { total } = db.prepare('SELECT COUNT(*) AS total FROM messages WHERE deleted_at IS NULL')
+  const { total } = db.prepare(`SELECT COUNT(*) AS total FROM messages m WHERE ${condition}`)
     .get() as { total: number };
-  res.json({ messages, total });
+  const { active_total } = db.prepare('SELECT COUNT(*) AS active_total FROM messages WHERE deleted_at IS NULL')
+    .get() as { active_total: number };
+  res.json({ messages, total, active_total });
 });
 
 router.delete('/messages', (req: Request, res: Response): void => {
@@ -420,6 +447,7 @@ router.patch('/reports/:id', (req: Request, res: Response): void => {
 
 router.get('/settings', (_req: Request, res: Response): void => {
   const keys = [
+    'display_404',
     'pwa_enabled',          'report_enabled',        'push_notifications_enabled',
     'available_colour_schemes', 'default_font_family',
     'site_title',           'main_header',            'enable_view_once',
@@ -452,6 +480,11 @@ router.patch('/settings', (req: Request, res: Response): void => {
   ];
   const body = req.body as Record<string, unknown>;
 
+  if ('display_404' in body && !['0', '1'].includes(String(body.display_404))) {
+    res.status(400).json({ error: 'Display 404 must be 0 or 1.' });
+    return;
+  }
+
   const requestedPwaEnabled = 'pwa_enabled' in body
     ? String(body.pwa_enabled) === '1'
     : getSetting('pwa_enabled') === '1';
@@ -480,6 +513,7 @@ router.patch('/settings', (req: Request, res: Response): void => {
   for (const k of allowed) {
     if (k in body) setSetting(k, String(body[k]));
   }
+  if ('display_404' in body) setSetting('display_404', String(body.display_404));
 
   if ('available_colour_schemes' in body) {
     const value = Array.isArray(body.available_colour_schemes)

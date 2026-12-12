@@ -14,6 +14,7 @@
       <button class="nav-tab" data-section="messages">Messages</button>
       <button class="nav-tab" data-section="reports">🚨 Reports</button>
       <button class="nav-tab" data-section="settings">⚙️ Settings</button>
+      <button class="nav-tab" data-section="connections">Connections</button>
       <button class="nav-tab" data-section="import">📥 Import / Export</button>
       <button class="nav-tab" data-section="database">Database</button>
     </div>
@@ -21,17 +22,39 @@
   </nav>
 
   <div class="admin-content">
+    <section id="section-connections" class="admin-section">
+      <div class="section-header"><h2>Connection requests</h2></div>
+      <p class="help-text">The latest 10,000 HTTP requests received while Display 404 is enabled, including administrator requests. Logs remain available after disabling it. Times use your browser's time zone. IP addresses follow the server's TRUST_PROXY configuration.</p>
+      <div id="connections-error" class="error-msg" role="alert"></div>
+      <p id="connections-status" role="status" aria-live="polite"></p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Time</th><th>IP address</th></tr></thead>
+        <tbody id="connections-tbody"></tbody>
+      </table></div>
+      <p>
+        <button type="button" class="btn-secondary" id="connections-previous" disabled>Previous</button>
+        <button type="button" class="btn-secondary" id="connections-next" disabled>Next</button>
+        <button type="button" class="btn-secondary" id="connections-refresh">Refresh</button>
+      </p>
+    </section>
     <section id="section-messages" class="admin-section">
       <div class="section-header">
         <h2>Messages</h2>
         <button type="button" class="btn-primary" id="delete-all-messages-btn">Delete all messages</button>
       </div>
-      <p class="help-text">Delete any message or clear the entire chat. Deleted content and media are retained for audit.</p>
+      <p class="help-text">Browse all retained messages, including previously deleted content and media. Deleted messages remain hidden from chat. Delete any active message or clear the entire chat.</p>
+      <p><label for="messages-filter">Show messages</label>
+        <select id="messages-filter">
+          <option value="all">All messages</option>
+          <option value="active">Active messages</option>
+          <option value="deleted">Deleted messages</option>
+        </select>
+      </p>
       <div id="messages-error" class="error-msg" role="alert"></div>
       <p id="messages-status" role="status" aria-live="polite"></p>
       <div class="table-wrap">
         <table id="messages-table">
-          <thead><tr><th>Sent</th><th>Author</th><th>Message</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Sent</th><th>Author</th><th>Message</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody id="messages-tbody"></tbody>
         </table>
       </div>
@@ -103,6 +126,9 @@
       <div id="settings-error" class="error-msg"></div>
       <form id="settings-form">
         <div class="settings-grid">
+          <label for="display-404">Display 404</label>
+          <input type="checkbox" name="display_404" id="display-404">
+          <p class="help-text col-span-2">Return HTTP 404 for public pages, APIs and uploads. Save settings to apply. Administrators can still sign in at /admin and view the Connections log.</p>
           <label>Site Title</label>
           <input type="text" name="site_title" placeholder="Messaging" minlength="2">
 

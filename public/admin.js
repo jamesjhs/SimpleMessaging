@@ -51,11 +51,12 @@ function showSection(name) {
   if (name === 'reports')  loadReports();
   if (name === 'settings') loadSettings();
   if (name === 'database') loadDatabaseStatus();
+  if (name === 'connections') { connectionOffset = 0; loadConnections(); }
 }
 
 async function logout() {
   await apiFetch('/api/auth/logout', { method: 'POST' });
-  window.location.href = '/';
+  window.location.href = '/admin/login';
 }
 
 // ── API helper ────────────────────────────────────────────────────────────────
@@ -331,7 +332,8 @@ let messagesBusy = false;
 async function loadMessages(offset = 0) {
   setError('messages-error', '');
   try {
-    const res = await apiFetch(`/api/admin/messages?offset=${offset}`);
+    const status = document.getElementById('messages-filter').value;
+    const res = await apiFetch(`/api/admin/messages?offset=${offset}&status=${encodeURIComponent(status)}`);
     if (!res.ok) throw new Error('Failed to load messages.');
     const data = await res.json();
     if (offset > 0 && offset >= data.total) {
@@ -342,10 +344,14 @@ async function loadMessages(offset = 0) {
     tbody.innerHTML = '';
     data.messages.forEach(message => {
       const tr = document.createElement('tr');
+      const deleted = message.deleted_at !== null;
       tr.innerHTML = `<td>${fmtDate(message.created_at)}</td>
         <td>${esc(message.author_name)}</td>
         <td>${renderReportMessage(message)}</td>
-        <td><button type="button" class="btn-sm btn-edit" data-action="delete-message" data-message-id="${esc(message.id)}">Delete</button></td>`;
+        <td>${deleted
+          ? `<span class="badge badge-yellow">Deleted</span><br><small>${fmtDate(message.deleted_at)}${message.deleted_by_name ? `<br>By ${esc(message.deleted_by_name)}` : ''}</small>`
+          : '<span class="badge badge-green">Active</span>'}</td>
+        <td>${deleted ? '—' : `<button type="button" class="btn-sm btn-edit" data-action="delete-message" data-message-id="${esc(message.id)}">Delete</button>`}</td>`;
       tbody.appendChild(tr);
     });
     document.getElementById('messages-status').textContent = data.total
@@ -353,7 +359,7 @@ async function loadMessages(offset = 0) {
       : 'No messages.';
     document.getElementById('messages-previous-btn').disabled = offset === 0;
     document.getElementById('messages-next-btn').disabled = offset + data.messages.length >= data.total;
-    document.getElementById('delete-all-messages-btn').disabled = data.total === 0;
+    document.getElementById('delete-all-messages-btn').disabled = data.active_total === 0;
   } catch (err) { setError('messages-error', err.message); }
 }
 
@@ -444,6 +450,51 @@ async function reviewReport(id) {
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 
+let connectionOffset = 0;
+let connectionsLoading = false;
+async function loadConnections() {
+  if (connectionsLoading) return;
+  connectionsLoading = true;
+  setError('connections-error', '');
+  try {
+    const res = await apiFetch(`/api/admin/connections?offset=${connectionOffset}`);
+    if (!res.ok) throw new Error('Failed to load connection requests.');
+    const data = await res.json();
+    const tbody = document.getElementById('connections-tbody');
+    tbody.replaceChildren();
+    for (const entry of data.connections) {
+      const row = document.createElement('tr');
+      for (const value of [new Date(entry.requested_at).toLocaleString(), entry.ip]) {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        row.appendChild(cell);
+      }
+      tbody.appendChild(row);
+    }
+    document.getElementById('connections-status').textContent = data.total
+      ? `${connectionOffset + 1}–${connectionOffset + data.connections.length} of ${data.total} requests`
+      : 'No connection requests recorded.';
+    document.getElementById('connections-previous').disabled = connectionOffset === 0;
+    document.getElementById('connections-next').disabled = connectionOffset + 50 >= data.total;
+  } catch (err) { setError('connections-error', err.message); }
+  finally { connectionsLoading = false; }
+}
+document.getElementById('connections-previous').addEventListener('click', () => {
+  if (connectionsLoading) return;
+  connectionOffset = Math.max(0, connectionOffset - 50);
+  loadConnections();
+});
+document.getElementById('connections-next').addEventListener('click', () => {
+  if (connectionsLoading) return;
+  connectionOffset += 50;
+  loadConnections();
+});
+document.getElementById('connections-refresh').addEventListener('click', () => {
+  if (connectionsLoading) return;
+  connectionOffset = 0;
+  loadConnections();
+});
+
 async function loadSettings() {
   setError('settings-error', '');
   const res  = await apiFetch('/api/admin/settings');
@@ -510,7 +561,7 @@ async function saveSettings(e) {
     const el = form.elements[k];
     if (el) body[k] = el.value;
   });
-  ['enable_delete_button','enable_view_once','enable_blur','enable_emergency_exit','report_enabled','pwa_enabled','push_notifications_enabled','audio_echo_cancellation','audio_noise_suppression','audio_auto_gain_control'].forEach(k => {
+  ['display_404','enable_delete_button','enable_view_once','enable_blur','enable_emergency_exit','report_enabled','pwa_enabled','push_notifications_enabled','audio_echo_cancellation','audio_noise_suppression','audio_auto_gain_control'].forEach(k => {
     const el = form.elements[k];
     if (el) body[k] = el.checked ? '1' : '0';
   });
@@ -798,6 +849,7 @@ document.getElementById('delete-all-messages-btn').addEventListener('click', () 
 document.getElementById('messages-previous-btn').addEventListener('click', () => loadMessages(Math.max(0, messagesOffset - 50)));
 document.getElementById('messages-next-btn').addEventListener('click', () => loadMessages(messagesOffset + 50));
 document.getElementById('messages-refresh-btn').addEventListener('click', () => loadMessages(messagesOffset));
+document.getElementById('messages-filter').addEventListener('change', () => loadMessages(0));
 document.getElementById('settings-form')?.addEventListener('submit', saveSettings);
 document.getElementById('import-form')?.addEventListener('submit', previewImport);
 document.getElementById('user-form')?.addEventListener('submit', saveUser);
