@@ -464,9 +464,9 @@ async function loadConnections() {
     tbody.replaceChildren();
     for (const entry of data.connections) {
       const row = document.createElement('tr');
-      for (const value of [new Date(entry.requested_at).toLocaleString(), entry.ip]) {
+      for (const value of [new Date(entry.requested_at).toLocaleString(), entry.ip, entry.origin_ipv4, entry.target_url]) {
         const cell = document.createElement('td');
-        cell.textContent = value;
+        cell.textContent = value || '';
         row.appendChild(cell);
       }
       tbody.appendChild(row);

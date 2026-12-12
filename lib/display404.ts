@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
+import { isIP } from 'node:net';
 import { getDb, getSetting } from '../db';
 import { parseCookies, resolveSession } from './auth';
 
@@ -8,13 +9,38 @@ const RECOVERY_ROUTES = new Set([
   '/api/auth/login', '/api/auth/verify-otp',
 ]);
 
+export function originIpv4(address: string): string | null {
+  if (isIP(address) === 4) return address;
+  if (isIP(address) !== 6) return null;
+  // IPv4-mapped IPv6 contains the originating IPv4; native IPv6 has no IPv4 equivalent.
+  let mapped: RegExpMatchArray | null;
+  try {
+    mapped = new URL(`http://[${address}]/`).hostname.match(/^\[::ffff:([\da-f]+):([\da-f]+)\]$/i);
+  } catch { return null; }
+  if (!mapped) return null;
+  const high = parseInt(mapped[1], 16);
+  const low = parseInt(mapped[2], 16);
+  return [high >> 8, high & 255, low >> 8, low & 255].join('.');
+}
+
+function targetUrl(req: Request): string | null {
+  const host = req.host?.trim();
+  if (!host || !req.originalUrl?.trim()) return null;
+  const value = `${req.protocol}://${host}${req.originalUrl}`;
+  try {
+    const parsed = new URL(value);
+    return ['http:', 'https:'].includes(parsed.protocol) ? value : null;
+  } catch { return null; }
+}
+
 export function display404(req: Request, res: Response, next: NextFunction): void {
   if (getSetting('display_404') !== '1') { next(); return; }
   res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  const ip = req.ip ?? req.socket.remoteAddress ?? '';
   db.transaction(() => {
-    db.prepare('INSERT INTO connection_requests (requested_at, ip) VALUES (?, ?)')
-      .run(Date.now(), req.ip ?? req.socket.remoteAddress ?? 'unknown');
+    db.prepare('INSERT INTO connection_requests (requested_at, ip, origin_ipv4, target_url) VALUES (?, ?, ?, ?)')
+      .run(Date.now(), ip, originIpv4(ip), targetUrl(req));
     db.prepare(`DELETE FROM connection_requests WHERE id <= (
       SELECT id FROM connection_requests ORDER BY id DESC LIMIT 1 OFFSET 10000
     )`).run();

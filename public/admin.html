@@ -24,11 +24,12 @@
   <div class="admin-content">
     <section id="section-connections" class="admin-section">
       <div class="section-header"><h2>Connection requests</h2></div>
+      <p class="help-text">Target URLs include the requested path and query string. Origin IPv4 is shown when the client address is IPv4 or IPv4-mapped IPv6. Missing values, including IPv4 for native IPv6 connections, are left blank.</p>
       <p class="help-text">The latest 10,000 HTTP requests received while Display 404 is enabled, including administrator requests. Logs remain available after disabling it. Times use your browser's time zone. IP addresses follow the server's TRUST_PROXY configuration.</p>
       <div id="connections-error" class="error-msg" role="alert"></div>
       <p id="connections-status" role="status" aria-live="polite"></p>
       <div class="table-wrap"><table>
-        <thead><tr><th>Time</th><th>IP address</th></tr></thead>
+        <thead><tr><th>Time</th><th>IP address</th><th>Origin IPv4</th><th>Target URL</th></tr></thead>
         <tbody id="connections-tbody"></tbody>
       </table></div>
       <p>

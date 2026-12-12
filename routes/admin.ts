@@ -147,7 +147,7 @@ router.get('/connections', (req: Request, res: Response): void => {
   res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   const connections = db.prepare(
-    'SELECT id, requested_at, ip FROM connection_requests ORDER BY id DESC LIMIT 50 OFFSET ?',
+    'SELECT id, requested_at, ip, origin_ipv4, target_url FROM connection_requests ORDER BY id DESC LIMIT 50 OFFSET ?',
   ).all(offset);
   const { total } = db.prepare('SELECT COUNT(*) AS total FROM connection_requests').get() as { total: number };
   res.json({ connections, total });

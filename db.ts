@@ -133,7 +133,9 @@ export async function initDb(): Promise<DB> {
     CREATE TABLE IF NOT EXISTS connection_requests (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       requested_at INTEGER NOT NULL,
-      ip TEXT NOT NULL
+      ip TEXT NOT NULL,
+      origin_ipv4 TEXT,
+      target_url TEXT
     );
 
     CREATE TABLE IF NOT EXISTS message_reactions (
@@ -163,6 +165,8 @@ export async function initDb(): Promise<DB> {
 
   // ── Column migrations (ALTER TABLE is idempotent via try/catch) ───────────
   for (const sql of [
+    `ALTER TABLE connection_requests ADD COLUMN origin_ipv4 TEXT`,
+    `ALTER TABLE connection_requests ADD COLUMN target_url TEXT`,
     `ALTER TABLE users ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0`,
     `ALTER TABLE users ADD COLUMN locked_until          INTEGER`,
     `ALTER TABLE users ADD COLUMN login_locked          INTEGER NOT NULL DEFAULT 0`,
