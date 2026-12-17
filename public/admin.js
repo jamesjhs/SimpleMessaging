@@ -149,6 +149,13 @@ async function loadUsers() {
   const res  = await apiFetch('/api/admin/users');
   if (!res.ok) { setError('users-error', 'Failed to load users.'); return; }
   const users = await res.json();
+  for (const id of ['messages-user-filter', 'export-user-filter']) {
+    const select = document.getElementById(id);
+    const selected = select.value;
+    select.replaceChildren(new Option('All users', ''));
+    users.forEach(user => select.add(new Option(`${user.display_name} (${user.username})`, String(user.id))));
+    select.value = selected;
+  }
 
   const tbody = document.getElementById('users-tbody');
   tbody.innerHTML = '';
@@ -328,14 +335,25 @@ async function quickInvite(id) {
 
 let messagesOffset = 0;
 let messagesBusy = false;
+let messagesRequest = 0;
+
+function messageFilterQuery(statusId, userId) {
+  const query = new URLSearchParams({ status: document.getElementById(statusId).value });
+  const user = document.getElementById(userId).value;
+  if (user) query.set('userId', user);
+  return query;
+}
 
 async function loadMessages(offset = 0) {
+  const request = ++messagesRequest;
   setError('messages-error', '');
   try {
-    const status = document.getElementById('messages-filter').value;
-    const res = await apiFetch(`/api/admin/messages?offset=${offset}&status=${encodeURIComponent(status)}`);
+    const query = messageFilterQuery('messages-filter', 'messages-user-filter');
+    query.set('offset', String(offset));
+    const res = await apiFetch(`/api/admin/messages?${query}`);
     if (!res.ok) throw new Error('Failed to load messages.');
     const data = await res.json();
+    if (request !== messagesRequest) return;
     if (offset > 0 && offset >= data.total) {
       return loadMessages(Math.max(0, Math.floor((data.total - 1) / 50) * 50));
     }
@@ -360,7 +378,9 @@ async function loadMessages(offset = 0) {
     document.getElementById('messages-previous-btn').disabled = offset === 0;
     document.getElementById('messages-next-btn').disabled = offset + data.messages.length >= data.total;
     document.getElementById('delete-all-messages-btn').disabled = data.active_total === 0;
-  } catch (err) { setError('messages-error', err.message); }
+  } catch (err) {
+    if (request === messagesRequest) setError('messages-error', err.message);
+  }
 }
 
 async function deleteMessages(id = null) {
@@ -606,7 +626,8 @@ async function exportPosts() {
   if (btn) btn.disabled = true;
 
   try {
-    const res = await apiFetch('/api/admin/export/posts');
+    const query = messageFilterQuery('export-status-filter', 'export-user-filter');
+    const res = await apiFetch(`/api/admin/export/posts?${query}`);
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       setError('export-error', data.error || 'Export failed.');
@@ -850,6 +871,7 @@ document.getElementById('messages-previous-btn').addEventListener('click', () =>
 document.getElementById('messages-next-btn').addEventListener('click', () => loadMessages(messagesOffset + 50));
 document.getElementById('messages-refresh-btn').addEventListener('click', () => loadMessages(messagesOffset));
 document.getElementById('messages-filter').addEventListener('change', () => loadMessages(0));
+document.getElementById('messages-user-filter').addEventListener('change', () => loadMessages(0));
 document.getElementById('settings-form')?.addEventListener('submit', saveSettings);
 document.getElementById('import-form')?.addEventListener('submit', previewImport);
 document.getElementById('user-form')?.addEventListener('submit', saveUser);

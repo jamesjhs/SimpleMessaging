@@ -44,12 +44,14 @@
         <button type="button" class="btn-primary" id="delete-all-messages-btn">Delete all messages</button>
       </div>
       <p class="help-text">Browse all retained messages, including previously deleted content and media. Deleted messages remain hidden from chat. Delete any active message or clear the entire chat.</p>
-      <p><label for="messages-filter">Show messages</label>
+      <p><label for="messages-filter">Status</label>
         <select id="messages-filter">
           <option value="all">All messages</option>
           <option value="active">Active messages</option>
           <option value="deleted">Deleted messages</option>
         </select>
+        <label for="messages-user-filter">User</label>
+        <select id="messages-user-filter"><option value="">All users</option></select>
       </p>
       <div id="messages-error" class="error-msg" role="alert"></div>
       <p id="messages-status" role="status" aria-live="polite"></p>
@@ -258,6 +260,16 @@
           The exported file can be imported again using the workflow below.
         </p>
         <div id="export-error" class="error-msg"></div>
+        <p>
+          <label for="export-status-filter">Status</label>
+          <select id="export-status-filter">
+            <option value="active">Active messages</option>
+            <option value="deleted">Deleted messages</option>
+            <option value="all">All messages</option>
+          </select>
+          <label for="export-user-filter">User</label>
+          <select id="export-user-filter"><option value="">All users</option></select>
+        </p>
         <button type="button" id="export-posts-btn" class="btn-primary">Export JSON</button>
       </div>
 

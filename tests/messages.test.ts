@@ -75,6 +75,40 @@ test('admin message deletion enforces roles, confirms bulk deletion and preserve
     });
     assert.equal((await (await request('/api/admin/messages?offset=50')).json() as MessagePage).messages.length, 2);
     assert.equal((await (await request('/api/admin/messages?status=active')).json() as MessagePage).total, 51);
+    const otherActiveId = crypto.randomUUID();
+    const otherDeletedId = crypto.randomUUID();
+    db.prepare('INSERT INTO messages (id, user_id, text, created_at) VALUES (?, ?, ?, ?)')
+      .run(otherActiveId, ids.adult, 'Other active message', 12346);
+    db.prepare('INSERT INTO messages (id, user_id, text, created_at, deleted_at) VALUES (?, ?, ?, ?, ?)')
+      .run(otherDeletedId, ids.adult, 'Other deleted message', 12347, 12348);
+    for (const [userId, active, deleted] of [[null, 52, 2], [ids.user, 51, 1], [ids.adult, 1, 1]] as const) {
+      for (const [status, expected] of [['active', active], ['deleted', deleted], ['all', active + deleted]] as const) {
+        const query = new URLSearchParams({ status });
+        if (userId !== null) query.set('userId', String(userId));
+        const page = await (await request(`/api/admin/messages?${query}`)).json() as MessagePage;
+        assert.equal(page.total, expected);
+        assert.equal(page.active_total, 52);
+        const exported = await request(`/api/admin/export/posts?${query}`);
+        assert.equal(exported.status, 200);
+        assert.match(exported.headers.get('content-disposition') ?? '', /attachment; filename="posts-/);
+        const posts = await exported.json() as Array<{ id: string; user: string; imagePath?: string }>;
+        assert.equal(posts.length, expected);
+        if (userId !== null) assert.ok(posts.every(post => post.user === (userId === ids.user ? 'user' : 'adult')));
+        if (status === 'deleted' && userId === ids.user) {
+          assert.equal(posts[0].id, historicalId);
+          assert.equal(posts[0].imagePath, historicalMedia);
+        }
+      }
+    }
+    assert.equal((await (await request('/api/admin/export/posts')).json() as unknown[]).length, 52);
+    for (const route of ['/api/admin/messages', '/api/admin/export/posts']) {
+      for (const query of ['status=unknown', 'status=all&status=active', 'userId=invalid', 'userId=0', 'userId=-1', 'userId=1.5', 'userId=1&userId=2']) {
+        assert.equal((await request(`${route}?${query}`)).status, 400);
+      }
+      const empty = await (await request(`${route}?userId=999999`)).json() as MessagePage | unknown[];
+      assert.equal(Array.isArray(empty) ? empty.length : empty.total, 0);
+    }
+    db.prepare('DELETE FROM messages WHERE id IN (?, ?)').run(otherActiveId, otherDeletedId);
     assert.equal((await request(`/api/messages/${messageIds[0]}`, 'DELETE', 'adult')).status, 403);
     assert.equal((await request(`/api/messages/${messageIds[0]}`, 'DELETE')).status, 204);
     const firstDeletion = db.prepare('SELECT deleted_at, deleted_by FROM messages WHERE id = ?').get(messageIds[0]);

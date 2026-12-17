@@ -154,20 +154,39 @@ router.get('/connections', (req: Request, res: Response): void => {
 });
 
 // Retained messages, including deleted and flagged messages, for administrator audit.
+function getMessageFilter(req: Request, res: Response, defaultStatus: string) {
+  const status = req.query.status ?? defaultStatus;
+  if (typeof status !== 'string' || !['all', 'active', 'deleted'].includes(status)) {
+    res.status(400).json({ error: 'Invalid message status' });
+    return null;
+  }
+  const conditions: string[] = [];
+  const params: number[] = [];
+  if (status === 'active') conditions.push('m.deleted_at IS NULL');
+  if (status === 'deleted') conditions.push('m.deleted_at IS NOT NULL');
+  if (req.query.userId !== undefined) {
+    const userId = Number(req.query.userId);
+    if (typeof req.query.userId !== 'string' || !/^\d+$/.test(req.query.userId)
+        || !Number.isSafeInteger(userId) || userId <= 0) {
+      res.status(400).json({ error: 'Invalid message user' });
+      return null;
+    }
+    conditions.push('m.user_id = ?');
+    params.push(userId);
+  }
+  return { condition: conditions.join(' AND ') || '1 = 1', params };
+}
+
 router.get('/messages', (req: Request, res: Response): void => {
   const offset = Number(req.query.offset ?? 0);
-  const status = req.query.status ?? 'all';
-  if (!['all', 'active', 'deleted'].includes(status as string)) {
-    res.status(400).json({ error: 'Invalid message status' });
-    return;
-  }
+  const filter = getMessageFilter(req, res, 'all');
+  if (!filter) return;
   if (!Number.isSafeInteger(offset) || offset < 0) {
     res.status(400).json({ error: 'Invalid message offset' });
     return;
   }
   const db = getDb();
-  const condition = status === 'deleted' ? 'm.deleted_at IS NOT NULL'
-    : status === 'active' ? 'm.deleted_at IS NULL' : '1 = 1';
+  const { condition, params } = filter;
   res.setHeader('Cache-Control', 'no-store');
   const messages = db.prepare(`
     SELECT m.id, m.text AS message_text, m.image_path, m.created_at,
@@ -177,9 +196,9 @@ router.get('/messages', (req: Request, res: Response): void => {
     LEFT JOIN users deleter ON deleter.id = m.deleted_by
     WHERE ${condition}
     ORDER BY m.created_at DESC, m.id DESC LIMIT 50 OFFSET ?
-  `).all(offset);
+  `).all(...params, offset);
   const { total } = db.prepare(`SELECT COUNT(*) AS total FROM messages m WHERE ${condition}`)
-    .get() as { total: number };
+    .get(...params) as { total: number };
   const { active_total } = db.prepare('SELECT COUNT(*) AS active_total FROM messages WHERE deleted_at IS NULL')
     .get() as { active_total: number };
   res.json({ messages, total, active_total });
@@ -631,16 +650,18 @@ router.post('/import/preview', jsonUp.single('file'), (req: Request, res: Respon
 
 // ── GET /api/admin/export/posts ──────────────────────────────────────────────
 
-router.get('/export/posts', (_req: Request, res: Response): void => {
+router.get('/export/posts', (req: Request, res: Response): void => {
+  const filter = getMessageFilter(req, res, 'active');
+  if (!filter) return;
   const db = getDb();
   const rows = db.prepare(`
     SELECT m.id, u.display_name AS user, m.text, m.image_path, m.blur_preview_path,
            m.view_once, m.is_blurred, m.reply_to_id, m.reply_user, m.reply_text, m.created_at
     FROM messages m
     JOIN users u ON u.id = m.user_id
-    WHERE m.deleted_at IS NULL
+    WHERE ${filter.condition}
     ORDER BY m.created_at ASC
-  `).all() as ExportMessageRow[];
+  `).all(...filter.params) as ExportMessageRow[];
 
   const seenRows = db.prepare(`
     SELECT mv.message_id, u.display_name
